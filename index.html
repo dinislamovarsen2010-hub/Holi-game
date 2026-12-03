@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Holi Russia Game</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        body {
+            font-family: sans-serif;
+            background-color: var(--tg-theme-bg-color, #1c1c1e);
+            color: var(--tg-theme-text-color, #ffffff);
+            text-align: center;
+            padding: 16px;
+            margin: 0;
+            user-select: none;
+        }
+        .card {
+            background: var(--tg-theme-secondary-bg-color, #2c2c2e);
+            border-radius: 16px;
+            padding: 18px;
+            margin-bottom: 14px;
+        }
+        .click-btn {
+            width: 140px;
+            height: 140px;
+            border-radius: 50%;
+            background: linear-gradient(145deg, #ff9500, #ff5e3a);
+            border: none;
+            color: white;
+            font-size: 20px;
+            font-weight: bold;
+            box-shadow: 0 8px 20px rgba(255, 94, 58, 0.4);
+            cursor: pointer;
+            transition: transform 0.05s;
+        }
+        .click-btn:active { transform: scale(0.92); }
+        .click-btn:disabled { background: #555; box-shadow: none; cursor: not-allowed; }
+        .action-btn {
+            background: #34c759;
+            color: white;
+            border: none;
+            padding: 13px 20px;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: bold;
+            width: 100%;
+            margin-top: 10px;
+            cursor: pointer;
+        }
+        .action-btn:disabled { background: #555; cursor: not-allowed; }
+        .case-btn { background: #007aff; }
+        .admin-btn { background: #af52de; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="loading">Загрузка профиля...</div>
+
+    <div id="not-linked" class="card hidden">
+        <h2>Аккаунт не привязан</h2>
+        <p>Зайдите на сервер Holi Russia и введите команду:</p>
+        <h3 id="bind-cmd" style="color: #ffcc00;">/tg ...</h3>
+        <p style="font-size: 13px; opacity: 0.7;">После ввода перезапустите приложение</p>
+    </div>
+
+    <div id="game-screen" class="hidden">
+        <div class="card">
+            <div>Игрок: <b id="player-name">-</b> | Админка: <b id="player-admin">0 ур.</b></div>
+            <div style="font-size: 20px; margin-top: 8px;">Баланс: <b id="player-bc" style="color: #ffcc00;">0 BC</b></div>
+        </div>
+
+        <div class="card">
+            <h3>Сейф на 10 000 000 $</h3>
+            <p id="clicker-status">Сделайте 100 кликов, чтобы открыть сейф!</p>
+            <button id="tap-btn" class="click-btn" onclick="doClick()">0 / 100</button>
+            <button id="claim-btn" class="action-btn hidden" onclick="claimDaily()">Забрать 10 000 000 $</button>
+        </div>
+
+        <div class="card">
+            <h3>Счастливый кейс</h3>
+            <p>Приз: <b>от 2 000 000 $ до 25 000 000 $</b> или <b>до 500 BC</b></p>
+            <button class="action-btn case-btn" onclick="openCase()">Открыть кейс за 100 BC</button>
+        </div>
+
+        <div class="card">
+            <h3>Магазин админки</h3>
+            <button class="action-btn admin-btn" onclick="buyAdmin(1)">Купить Админку 1 ур. — 500 BC</button>
+            <button class="action-btn admin-btn" onclick="buyAdmin(2)">Купить Админку 2 ур. — 1000 BC</button>
+            <button class="action-btn admin-btn" onclick="buyAdmin(3)">Купить Админку 3 ур. — 2000 BC</button>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        let taps = 0;
+        const TARGET_TAPS = 100;
+        let timerInterval = null;
+
+        async function loadProfile() {
+            const res = await fetch('/api/profile', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({initData: tg.initData})
+            });
+            const data = await res.json();
+            document.getElementById('loading').classList.add('hidden');
+
+            if (!data.linked) {
+                document.getElementById('not-linked').classList.remove('hidden');
+                document.getElementById('bind-cmd').innerText = `/tg ${data.tg_id}`;
+            } else {
+                document.getElementById('game-screen').classList.remove('hidden');
+                document.getElementById('player-name').innerText = data.name;
+                document.getElementById('player-bc').innerText = data.bc + ' BC';
+                document.getElementById('player-admin').innerText = data.admin + ' ур.';
+                if (data.seconds_left > 0) {
+                    startCooldown(data.seconds_left);
+                }
+            }
+        }
+
+        function doClick() {
+            if (taps >= TARGET_TAPS) return;
+            taps++;
+            tg.HapticFeedback.impactOccurred('light');
+            const btn = document.getElementById('tap-btn');
+            btn.innerText = `${taps} / ${TARGET_TAPS}`;
+            if (taps === TARGET_TAPS) {
+                btn.innerText = "ОТКРЫТО!";
+                btn.disabled = true;
+                document.getElementById('claim-btn').classList.remove('hidden');
+            }
+        }
+
+        async function claimDaily() {
+            const claimBtn = document.getElementById('claim-btn');
+            claimBtn.disabled = true;
+            const res = await fetch('/api/claim_daily', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({initData: tg.initData})
+            });
+            const data = await res.json();
+            if (res.ok) {
+                tg.showAlert('Поздравляем! 10 000 000 $ отправлены на ваш аккаунт в игре.');
+                claimBtn.classList.add('hidden');
+                startCooldown(data.seconds_left);
+            } else {
+                tg.showAlert(data.detail || 'Ошибка получения приза');
+                claimBtn.disabled = false;
+            }
+        }
+
+        function startCooldown(seconds) {
+            const btn = document.getElementById('tap-btn');
+            const status = document.getElementById('clicker-status');
+            btn.disabled = true;
+            if (timerInterval) clearInterval(timerInterval);
+            function update() {
+                if (seconds <= 0) {
+                    clearInterval(timerInterval);
+                    taps = 0;
+                    btn.disabled = false;
+                    btn.innerText = `0 / ${TARGET_TAPS}`;
+                    status.innerText = 'Сделайте 100 кликов, чтобы открыть сейф!';
+                    return;
+                }
+                const h = String(Math.floor(seconds / 3600)).padStart(2, '0');
+                const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+                const s = String(seconds % 60).padStart(2, '0');
+                btn.innerText = `${h}:${m}:${s}`;
+                status.innerText = 'Следующий сейф будет доступен через:';
+                seconds--;
+            }
+            update();
+            timerInterval = setInterval(update, 1000);
+        }
+
+        async function openCase() {
+            const res = await fetch('/api/open_case', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({initData: tg.initData})
+            });
+            const data = await res.json();
+            if (!res.ok) return tg.showAlert(data.detail || 'Ошибка');
+            document.getElementById('player-bc').innerText = data.new_bc + ' BC';
+            tg.showAlert(`Вы выиграли: ${data.prize_text}! Награда отправлена в игру.`);
+        }
+
+        async function buyAdmin(level) {
+            const res = await fetch('/api/buy_admin', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({initData: tg.initData, level: level})
+            });
+            const data = await res.json();
+            if (!res.ok) return tg.showAlert(data.detail || 'Ошибка покупки');
+            document.getElementById('player-bc').innerText = data.new_bc + ' BC';
+            document.getElementById('player-admin').innerText = data.level + ' ур.';
+            tg.showAlert(`Поздравляем! Вы купили Админку ${data.level} уровня. Права выдадутся в игре в течение 5 секунд!`);
+        }
+
+        loadProfile();
+    </script>
+</body>
+  </html>
+              
